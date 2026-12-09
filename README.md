@@ -24,7 +24,7 @@
 
 ## 使用方法
 
-1. 打开网易云音乐并播放任意歌曲
+1. 打开网易云音乐在设置里面打开SMTC并播放任意歌曲
 2. 启动 Scrolling Lyrics，歌词会自动出现
 3. 鼠标悬停在歌词窗上显示控制栏（上一首 / 播放暂停 / 下一首 / 调整尺寸 / 锁定）
 4. 右键菜单可调整行数、字体、颜色、同步偏移等
@@ -44,11 +44,6 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 # 安装包（需要 Inno Setup 6）
 iscc installer\ScrollingLyrics.iss
 ```
-
-## 截图
-
-<!-- 建议补一张运行截图：保存为 docs/screenshot.png，然后取消下一行注释 -->
-<!-- ![](docs/screenshot.png) -->
 
 ## 致谢
 
