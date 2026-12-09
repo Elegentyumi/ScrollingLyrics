@@ -12,7 +12,7 @@ public class LyricsCanvas : FrameworkElement
     public Func<bool>? HasSessionProvider;
 
     private List<RenderLine>? _lines;
-    private string _status = "等待网易云音乐播放…";
+    private string _status = "等待音乐播放…";
     private int _currentIndex = -2;
     private double _scrollPos = 0, _scrollFrom = 0, _scrollTarget = 0, _animStartMs = -1e9;
     private bool _animating;

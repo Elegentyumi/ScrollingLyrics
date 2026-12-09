@@ -309,7 +309,7 @@ public partial class MainWindow : Window
 
         if (info is null || string.IsNullOrWhiteSpace(info.Title))
         {
-            LyricsView.SetLines(null, "等待网易云音乐播放…");
+            LyricsView.SetLines(null, "等待音乐播放…");
             return;
         }
 
