@@ -1,0 +1,86 @@
+<Window x:Class="ScrollingLyrics.SizePanel"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="尺寸"
+        Width="320" SizeToContent="Height"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize"
+        WindowStartupLocation="Manual" ShowActivated="False"
+        FontFamily="Microsoft YaHei UI" UseLayoutRounding="True">
+    <Window.Resources>
+        <Style x:Key="LabelText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#CCFFFFFF"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="ValueText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#E6FFFFFF"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextAlignment" Value="Right"/>
+        </Style>
+        <Style x:Key="MiniButton" TargetType="Button">
+            <Setter Property="Background" Value="#33FFFFFF"/>
+            <Setter Property="Foreground" Value="#E6FFFFFF"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Height" Value="20"/>
+            <Setter Property="Padding" Value="8,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="3" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#55FFFFFF"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+    <Border Background="#F0181818" CornerRadius="8" Padding="12,10"
+            BorderBrush="#33FFFFFF" BorderThickness="1">
+        <StackPanel>
+            <Grid x:Name="HeaderBar" Background="Transparent" Margin="0,0,0,10">
+                <TextBlock Text="调整尺寸" Foreground="#E6FFFFFF" FontSize="12" FontWeight="SemiBold"/>
+                <Button x:Name="CloseButton" Style="{StaticResource MiniButton}" Content="✕"
+                        HorizontalAlignment="Right" Width="22" Padding="0" FontSize="10"
+                        ToolTip="关闭"/>
+            </Grid>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="字号" Style="{StaticResource LabelText}" Width="38"/>
+                <Slider x:Name="FontSlider" Grid.Column="1" Margin="0,0,8,0" VerticalAlignment="Center"
+                        Minimum="16" Maximum="96" TickFrequency="1"
+                        IsSnapToTickEnabled="True" IsMoveToPointEnabled="True"/>
+                <TextBlock x:Name="FontValue" Grid.Column="2" Style="{StaticResource ValueText}" Width="26" Text="40"/>
+            </Grid>
+            <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="宽度" Style="{StaticResource LabelText}" Width="38"/>
+                <Slider x:Name="WidthSlider" Grid.Column="1" Margin="0,0,8,0" VerticalAlignment="Center"
+                        Minimum="360" Maximum="2400" TickFrequency="10"
+                        IsSnapToTickEnabled="True" IsMoveToPointEnabled="True"/>
+                <TextBlock x:Name="WidthValue" Grid.Column="2" Style="{StaticResource ValueText}" Width="34" Text="960"/>
+                <Button x:Name="AutoWidthButton" Grid.Column="3" Style="{StaticResource MiniButton}"
+                        Content="自动" Margin="8,0,0,0" ToolTip="宽度随字号自动"/>
+            </Grid>
+            <TextBlock Text="拖动实时生效，关闭面板自动保存" Foreground="#73FFFFFF" FontSize="10" Margin="0,10,0,0"/>
+        </StackPanel>
+    </Border>
+</Window>

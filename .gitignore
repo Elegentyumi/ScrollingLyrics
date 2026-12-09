@@ -1,0 +1,21 @@
+# build outputs
+bin/
+obj/
+
+# local run copy
+app/
+
+# user state
+settings.json
+log.txt
+selftest.log
+
+# installer build output
+installer/Output/
+
+# archives
+*.zip
+
+# IDE
+.vs/
+*.user

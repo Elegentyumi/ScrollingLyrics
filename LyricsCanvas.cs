@@ -1,0 +1,304 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
+using Color = System.Windows.Media.Color;
+
+namespace ScrollingLyrics;
+
+public class LyricsCanvas : FrameworkElement
+{
+    public AppSettings Settings = new();
+    public Func<double>? PositionProvider;
+    public Func<bool>? HasSessionProvider;
+
+    private List<RenderLine>? _lines;
+    private string _status = "等待网易云音乐播放…";
+    private int _currentIndex = -2;
+    private double _scrollPos = 0, _scrollFrom = 0, _scrollTarget = 0, _animStartMs = -1e9;
+    private bool _animating;
+    private bool _renderHooked;
+    private Typeface? _typeface;
+    private readonly Dictionary<(RenderLine Line, int SizeKey), List<CachedPiece>> _cache = new();
+
+    private sealed class CachedPiece
+    {
+        public FormattedText Text = null!;
+        public Geometry Geometry = null!;
+        public double Advance;
+        public double Height;
+    }
+
+    public bool HasTranslation => Settings.ShowTranslation && _lines?.Exists(l => !string.IsNullOrEmpty(l.Translation)) == true;
+
+    public double SlotHeight => Settings.FontSize * (Settings.LineSpacing + (HasTranslation ? 0.62 : 0));
+
+    private static double NowMs => Environment.TickCount64;
+
+    private Typeface CurrentTypeface => _typeface ??= new Typeface(
+        new FontFamily(string.IsNullOrWhiteSpace(Settings.FontFamily) ? "Microsoft YaHei UI" : Settings.FontFamily),
+        FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+
+    public void SetLines(List<RenderLine>? lines, string? status = null)
+    {
+        _lines = lines;
+        _status = status ?? (lines is null ? "未找到歌词" : "");
+        _currentIndex = -2;
+        _scrollPos = _scrollFrom = _scrollTarget = 0;
+        _animating = false;
+        _cache.Clear();
+        InvalidateVisual();
+    }
+
+    public void SetStatus(string status)
+    {
+        _status = status;
+        InvalidateVisual();
+    }
+
+    public void OnSettingsChanged()
+    {
+        _typeface = null;
+        _cache.Clear();
+        InvalidateVisual();
+    }
+
+    private void HookRender()
+    {
+        if (_renderHooked) return;
+        _renderHooked = true;
+        CompositionTarget.Rendering += (_, _) => InvalidateVisual();
+    }
+
+    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+    {
+        base.OnRenderSizeChanged(sizeInfo);
+        _cache.Clear();
+    }
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        base.OnRender(dc);
+        HookRender();
+
+        var pos = Math.Max(0, (PositionProvider?.Invoke() ?? 0) + Settings.LyricOffsetMs);
+        var idx = FindIndex(pos);
+        UpdateScroll(idx);
+
+        if (_lines is null || _lines.Count == 0)
+        {
+            DrawStatus(dc);
+            return;
+        }
+        if (ActualWidth < 10 || ActualHeight < 10) return;
+
+        var slotH = SlotHeight;
+        const double topPad = 8;
+        var count = Settings.LineCount >= 5 ? 5 : Settings.LineCount >= 3 ? 3 : 1;
+        var mid = count / 2;
+        var baseIdx = (int)Math.Floor(_scrollPos);
+        var frac = _scrollPos - baseIdx;
+
+        for (var slot = 0; slot <= count; slot++)
+        {
+            var i = baseIdx + slot - mid;
+            if (i < 0 || i >= _lines.Count) continue;
+            var y = topPad + (slot - frac) * slotH;
+            if (y > ActualHeight) break;
+            if (y + slotH < -4) continue;
+            DrawLine(dc, i, y, slotH, pos);
+        }
+    }
+
+    private int FindIndex(double pos)
+    {
+        var lines = _lines;
+        if (lines is null || lines.Count == 0) return -2;
+        if (pos < lines[0].StartMs) return -1;
+
+        int lo = 0, hi = lines.Count - 1, ans = -1;
+        while (lo <= hi)
+        {
+            var mid = (lo + hi) / 2;
+            if (lines[mid].StartMs <= pos) { ans = mid; lo = mid + 1; }
+            else hi = mid - 1;
+        }
+        return ans;
+    }
+
+    private void UpdateScroll(int idx)
+    {
+        if (_lines is null || _lines.Count == 0) return;
+
+        var target = idx <= -1 ? -1 : idx;
+        if (Math.Abs(target - _scrollTarget) > 0.001)
+        {
+            var jump = Math.Abs(target - _scrollPos);
+            _scrollTarget = target;
+            if (jump > 2.5)
+            {
+                _scrollPos = target;
+                _animating = false;
+            }
+            else
+            {
+                _scrollFrom = _scrollPos;
+                _animStartMs = NowMs;
+                _animating = true;
+            }
+        }
+
+        if (_animating)
+        {
+            var t = Math.Clamp((NowMs - _animStartMs) / 380.0, 0, 1);
+            var eased = 1 - Math.Pow(1 - t, 3);
+            _scrollPos = _scrollFrom + (_scrollTarget - _scrollFrom) * eased;
+            if (t >= 1)
+            {
+                _animating = false;
+                _scrollPos = _scrollTarget;
+            }
+        }
+
+        _currentIndex = idx;
+    }
+
+    private void DrawLine(DrawingContext dc, int index, double y, double slotH, double pos)
+    {
+        var line = _lines![index];
+        var dist = Math.Abs(index - _scrollPos);
+        var weight = Math.Clamp(1 - dist, 0, 1);
+        var otherSize = Math.Max(12, Settings.FontSize * 0.66);
+        var fs = otherSize + (Settings.FontSize - otherSize) * weight;
+        var isCurrent = index == _currentIndex && dist < 0.75;
+        var alpha = (byte)Math.Clamp(255 * (isCurrent ? 1.0 : Math.Max(0.2, 1 - 0.14 * dist)), 40, 255);
+
+        var pieces = GetPieces(line, fs);
+        var totalW = pieces.Sum(p => p.Advance);
+        if (totalW < 1) return;
+
+        var avail = Math.Max(80, ActualWidth - 28);
+        if (totalW > avail)
+        {
+            fs *= avail / totalW;
+            pieces = GetPieces(line, fs);
+            totalW = pieces.Sum(p => p.Advance);
+        }
+
+        var x = (ActualWidth - totalW) / 2;
+        var hasTr = !string.IsNullOrEmpty(line.Translation);
+        var centerY = y + slotH / 2 - (HasTranslation && hasTr ? Settings.FontSize * 0.20 : 0);
+
+        var outlineColor = Mul(App.ParseColor(Settings.OutlineColor, Colors.Black), alpha);
+        var pen = new Pen(new SolidColorBrush(outlineColor), Math.Max(1.2, fs * 0.06)) { LineJoin = PenLineJoin.Round };
+        var baseColor = Mul(App.ParseColor(isCurrent ? Settings.CurrentBaseColor : Settings.OtherColor, Colors.White), alpha);
+        var baseBrush = new SolidColorBrush(baseColor);
+        var hiBrush = new SolidColorBrush(App.ParseColor(Settings.CurrentFillColor, Colors.DeepSkyBlue));
+
+        var cx = x;
+        foreach (var p in pieces)
+        {
+            dc.PushTransform(new TranslateTransform(cx, centerY - p.Height / 2));
+            if (outlineColor.A > 0) dc.DrawGeometry(null, pen, p.Geometry);
+            dc.DrawGeometry(baseBrush, null, p.Geometry);
+            dc.Pop();
+            cx += p.Advance;
+        }
+
+        if (isCurrent)
+        {
+            var progressPx = ComputeProgress(line, pos) * totalW;
+            if (progressPx > 0.5)
+            {
+                dc.PushClip(new RectangleGeometry(new Rect(x - 2, y - slotH, progressPx + 2, slotH * 3)));
+                cx = x;
+                foreach (var p in pieces)
+                {
+                    dc.PushTransform(new TranslateTransform(cx, centerY - p.Height / 2));
+                    dc.DrawGeometry(hiBrush, null, p.Geometry);
+                    dc.Pop();
+                    cx += p.Advance;
+                }
+                dc.Pop();
+            }
+        }
+
+        if (hasTr && weight > 0.25 && Settings.ShowTranslation)
+        {
+            var tfs = Math.Max(11, Settings.FontSize * 0.34);
+            var tBrush = new SolidColorBrush(Mul(App.ParseColor(Settings.OtherColor, Colors.White), (byte)Math.Min((int)alpha, 215)));
+            var tft = new FormattedText(line.Translation!, CultureInfo.CurrentUICulture, System.Windows.FlowDirection.LeftToRight,
+                CurrentTypeface, tfs, tBrush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            if (tft.Width > avail) tft = new FormattedText(line.Translation!, CultureInfo.CurrentUICulture, System.Windows.FlowDirection.LeftToRight,
+                CurrentTypeface, tfs * avail / tft.Width, tBrush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            dc.DrawText(tft, new Point((ActualWidth - tft.Width) / 2, centerY + Settings.FontSize * 0.60));
+        }
+    }
+
+    private static double ComputeProgress(RenderLine line, double pos)
+    {
+        if (line.Syllables is { Count: > 0 } syllables)
+        {
+            if (pos <= line.StartMs) return 0;
+            if (pos >= line.EndMs) return 1;
+            double acc = 0, total = 0;
+            foreach (var s in syllables) total += Math.Max(1, s.EndMs - s.StartMs);
+            foreach (var s in syllables)
+            {
+                var dur = Math.Max(1, s.EndMs - s.StartMs);
+                if (pos >= s.EndMs) { acc += dur; continue; }
+                if (pos > s.StartMs) acc += dur * (pos - s.StartMs) / dur;
+                break;
+            }
+            return Math.Clamp(acc / total, 0, 1);
+        }
+        return Math.Clamp((pos - line.StartMs) / Math.Max(1.0, line.EndMs - line.StartMs), 0, 1);
+    }
+
+    private List<CachedPiece> GetPieces(RenderLine line, double fs)
+    {
+        var key = (line, (int)Math.Round(fs * 10));
+        if (_cache.TryGetValue(key, out var cached)) return cached;
+
+        var pieces = new List<CachedPiece>();
+        if (line.Syllables is { Count: > 0 } syllables)
+        {
+            foreach (var s in syllables) pieces.Add(MakePiece(s.Text, fs));
+        }
+        else
+        {
+            pieces.Add(MakePiece(line.Text, fs));
+        }
+
+        if (_cache.Count > 400) _cache.Clear();
+        _cache[key] = pieces;
+        return pieces;
+    }
+
+    private CachedPiece MakePiece(string text, double fs)
+    {
+        var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var ft = new FormattedText(text, CultureInfo.CurrentUICulture, System.Windows.FlowDirection.LeftToRight,
+            CurrentTypeface, fs, Brushes.White, dpi);
+        var geo = ft.BuildGeometry(new Point(0, 0));
+        return new CachedPiece
+        {
+            Text = ft,
+            Geometry = geo,
+            Advance = ft.WidthIncludingTrailingWhitespace,
+            Height = ft.Height,
+        };
+    }
+
+    private void DrawStatus(DrawingContext dc)
+    {
+        if (string.IsNullOrWhiteSpace(_status)) return;
+        var fs = Math.Max(14, Settings.FontSize * 0.4);
+        var brush = new SolidColorBrush(Mul(App.ParseColor(Settings.OtherColor, Colors.White), 210));
+        var ft = new FormattedText(_status, CultureInfo.CurrentUICulture, System.Windows.FlowDirection.LeftToRight,
+            CurrentTypeface, fs, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        dc.DrawText(ft, new Point(Math.Max(8, (ActualWidth - ft.Width) / 2), Math.Max(4, (ActualHeight - ft.Height) / 2)));
+    }
+
+    private static Color Mul(Color c, byte alpha)
+        => Color.FromArgb((byte)(c.A * alpha / 255), c.R, c.G, c.B);
+}
