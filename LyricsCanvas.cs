@@ -315,15 +315,17 @@ public class LyricsCanvas : FrameworkElement
             cx += p.Advance;
         }
 
+        // 只有当前句逐字推进高亮；已唱完的行不再变色，和未唱的行同色
         if (isCurrent)
         {
-            var progressPx = ComputeProgress(line, pos) * totalW;
+            var progressPx = ComputeProgressPx(line, pieces, totalW, pos);
             if (progressPx > 0.5)
             {
                 cx = x;
                 foreach (var p in pieces)
                 {
-                    var localProgress = progressPx - cx;
+                    // progressPx 从行首算起，cx 是绝对坐标，必须减去行左边距 x 才是本字内的进度
+                    var localProgress = progressPx - (cx - x);
                     if (localProgress <= 0) break;
                     var partial = localProgress < p.Advance + 2;
                     if (warp) dc.PushTransform(new MatrixTransform(InsetMatrix(cx + p.Advance / 2, centerY)));
@@ -359,24 +361,29 @@ public class LyricsCanvas : FrameworkElement
         }
     }
 
-    private static double ComputeProgress(RenderLine line, double pos)
+    // 按字逐个累加实际宽度：唱完一个字就填满它的宽度，保证唱完时高亮正好走到行尾
+    private static double ComputeProgressPx(RenderLine line, List<CachedPiece> pieces, double totalW, double pos)
     {
-        if (line.Syllables is { Count: > 0 } syllables)
+        if (totalW <= 0) return 0;
+        if (line.Syllables is { Count: > 0 } syllables && syllables.Count == pieces.Count)
         {
             if (pos <= line.StartMs) return 0;
-            if (pos >= line.EndMs) return 1;
-            double acc = 0, total = 0;
-            foreach (var s in syllables) total += Math.Max(1, s.EndMs - s.StartMs);
-            foreach (var s in syllables)
+            if (pos >= line.EndMs) return totalW;
+            double acc = 0;
+            for (var i = 0; i < syllables.Count; i++)
             {
-                var dur = Math.Max(1, s.EndMs - s.StartMs);
-                if (pos >= s.EndMs) { acc += dur; continue; }
-                if (pos > s.StartMs) acc += dur * (pos - s.StartMs) / dur;
+                var s = syllables[i];
+                if (pos >= s.EndMs) { acc += pieces[i].Advance; continue; }
+                if (pos > s.StartMs)
+                {
+                    var dur = Math.Max(1, s.EndMs - s.StartMs);
+                    acc += pieces[i].Advance * (pos - s.StartMs) / dur;
+                }
                 break;
             }
-            return Math.Clamp(acc / total, 0, 1);
+            return Math.Clamp(acc, 0, totalW);
         }
-        return Math.Clamp((pos - line.StartMs) / Math.Max(1.0, line.EndMs - line.StartMs), 0, 1);
+        return Math.Clamp((pos - line.StartMs) / Math.Max(1.0, line.EndMs - line.StartMs), 0, 1) * totalW;
     }
 
     private List<CachedPiece> GetPieces(RenderLine line, double fs)
