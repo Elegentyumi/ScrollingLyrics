@@ -24,26 +24,38 @@ public class RenderLine
 
 public class LyricsService
 {
-    private readonly Dictionary<string, List<RenderLine>?> _cache = new();
+    private readonly Dictionary<string, (List<RenderLine>? Lines, int? DurationMs)> _cache = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
+
+    // 网易云搜索结果里的曲长，给 SmtcService 做单曲循环回绕的兜底
+    public int? LastDurationMs { get; private set; }
 
     public async Task<List<RenderLine>?> GetLyricsAsync(string title, string artist, int? durationMs)
     {
         var key = title + "\u0001" + artist;
-        if (_cache.TryGetValue(key, out var cached)) return cached;
+        if (_cache.TryGetValue(key, out var cached))
+        {
+            LastDurationMs = cached.DurationMs;
+            return cached.Lines;
+        }
 
         await _gate.WaitAsync();
         try
         {
-            if (_cache.TryGetValue(key, out cached)) return cached;
-            var result = await FetchAsync(title, artist, durationMs);
-            _cache[key] = result;
-            return result;
+            if (_cache.TryGetValue(key, out cached))
+            {
+                LastDurationMs = cached.DurationMs;
+                return cached.Lines;
+            }
+            var (lines, matchedDuration) = await FetchAsync(title, artist, durationMs);
+            _cache[key] = (lines, matchedDuration);
+            LastDurationMs = matchedDuration;
+            return lines;
         }
         finally { _gate.Release(); }
     }
 
-    private static async Task<List<RenderLine>?> FetchAsync(string title, string artist, int? durationMs)
+    private static async Task<(List<RenderLine>? Lines, int? DurationMs)> FetchAsync(string title, string artist, int? durationMs)
     {
         try
         {
@@ -62,14 +74,15 @@ public class LyricsService
 
             var match = await SearchHelper.Search(track, Searchers.Netease, CompareHelper.MatchType.Medium)
                         ?? await SearchHelper.Search(track, Searchers.Netease, CompareHelper.MatchType.Low);
-            if (match is not NeteaseSearchResult { Id: { Length: > 0 } songId }) return null;
+            if (match is not NeteaseSearchResult { Id: { Length: > 0 } songId } netease) return (null, null);
+            var matchedDuration = netease.DurationMs;
 
             var api = new Lyricify.Lyrics.Providers.Web.Netease.Api();
             Lyricify.Lyrics.Providers.Web.Netease.LyricResult? primary = null, secondary = null;
             try { primary = await api.GetLyricNew(songId); } catch { }
             try { secondary = await api.GetLyric(songId); } catch { }
-            if (primary is null && secondary is null) return null;
-            if ((primary?.Nolyric ?? true) && (secondary?.Nolyric ?? true)) return null;
+            if (primary is null && secondary is null) return (null, null);
+            if ((primary?.Nolyric ?? true) && (secondary?.Nolyric ?? true)) return (null, null);
 
             string? FirstNonEmpty(params string?[] values)
                 => values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
@@ -89,7 +102,7 @@ public class LyricsService
                 try { lines = ParseHelper.ParseLyrics(lrc, LyricsRawTypes.Lrc)?.Lines; }
                 catch { }
             }
-            if (lines is null || lines.Count == 0) return null;
+            if (lines is null || lines.Count == 0) return (null, null);
 
             var translations = new Dictionary<int, string>();
             if (!string.IsNullOrWhiteSpace(tlyric))
@@ -136,7 +149,7 @@ public class LyricsService
                 list.Add(new RenderLine { Text = text, StartMs = start, EndMs = end, Syllables = syllables });
             }
 
-            if (list.Count == 0) return null;
+            if (list.Count == 0) return (null, null);
             list.Sort((a, b) => a.StartMs.CompareTo(b.StartMs));
 
             for (int i = 0; i < list.Count; i++)
@@ -148,12 +161,12 @@ public class LyricsService
                     line.Translation = tr;
             }
 
-            return list;
+            return (list, matchedDuration);
         }
         catch (Exception ex)
         {
             App.Log("lyrics fetch failed: " + ex);
-            return null;
+            return (null, null);
         }
     }
 }

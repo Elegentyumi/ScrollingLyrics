@@ -25,6 +25,10 @@ public class SmtcService
     private DateTime _lastReportedChangeUtc = DateTime.MinValue;
     private bool _fallbackMode;
 
+    // 单曲循环：曲长（0 = 未知）。SMTC 自己给时长时优先用它，否则用歌词搜索结果的曲长做回绕兜底
+    private int _durationMs;
+    private bool _durationFromSmtc;
+
     public SongInfo? Current { get; private set; }
     public bool HasSession => _session is not null;
     public bool IsPlaying => _playing;
@@ -57,6 +61,13 @@ public class SmtcService
     public double PositionMs => _playing
         ? _posMs + (DateTime.UtcNow - _posAnchorUtc).TotalMilliseconds
         : _posMs;
+
+    public void SetTrackDuration(int ms)
+    {
+        if (_durationFromSmtc) return;
+        _durationMs = ms > 1000 ? ms : 0;
+        App.Log($"duration from lyrics search: {_durationMs} ms");
+    }
 
     public async Task StartAsync()
     {
@@ -121,6 +132,8 @@ public class SmtcService
         _lastReportedMs = double.NaN;
         _lastReportedChangeUtc = DateTime.MinValue;
         _fallbackMode = false;
+        _durationMs = 0;
+        _durationFromSmtc = false;
     }
 
     private async Task PollLoopAsync()
@@ -206,6 +219,19 @@ public class SmtcService
             _fallbackMode = true;
             App.Log("SMTC timeline unavailable, using local clock");
         }
+
+        // 单曲循环兜底：本地时钟走过曲长就按整圈回绕，保留零头，多圈不累积漂移
+        if (_fallbackMode && _durationMs > 1000)
+        {
+            var wrapped = PositionMs;
+            if (wrapped >= _durationMs)
+            {
+                var loops = Math.Floor(wrapped / _durationMs);
+                _posMs = wrapped - loops * _durationMs;
+                _posAnchorUtc = now;
+                App.Log($"local clock wrapped {wrapped:0} -> {_posMs:0} ms (duration={_durationMs}, loop {loops:0})");
+            }
+        }
     }
 
     private async Task RefreshMediaAsync()
@@ -223,13 +249,23 @@ public class SmtcService
             };
             var timeline = session.GetTimelineProperties();
             var durationMs = (timeline.EndTime - timeline.StartTime).TotalMilliseconds;
-            if (durationMs is > 20000 and < 7200000) info.DurationMs = (int)durationMs;
+            if (durationMs is > 20000 and < 7200000)
+            {
+                info.DurationMs = (int)durationMs;
+                _durationMs = (int)durationMs;
+                _durationFromSmtc = true;
+            }
 
             Current = info;
             if (info.Key != _lastKey)
             {
                 _lastKey = info.Key;
                 ResetClock(0, _playing);
+                if (info.DurationMs is int d)
+                {
+                    _durationMs = d;
+                    _durationFromSmtc = true;
+                }
                 try { TrackChanged?.Invoke(info); } catch { }
             }
         }

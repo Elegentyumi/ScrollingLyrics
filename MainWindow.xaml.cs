@@ -348,6 +348,7 @@ public partial class MainWindow : Window
 
         var lines = await _lyricsService.GetLyricsAsync(info.Title, info.Artist, info.DurationMs);
         if (cts.IsCancellationRequested) return;
+        _smtc?.SetTrackDuration(_lyricsService.LastDurationMs ?? 0);
 
         if (lines is { Count: > 0 })
         {
