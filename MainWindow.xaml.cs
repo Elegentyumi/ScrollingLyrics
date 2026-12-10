@@ -225,8 +225,8 @@ public partial class MainWindow : Window
 
     private static readonly (uint Mods, uint Vk, string Name)[] HotkeyCandidates =
     {
-        (ModControl | ModAlt, (uint)'L', "Ctrl+Alt+L"),
         (ModControl | ModShift, (uint)'L', "Ctrl+Shift+L"),
+        (ModControl | ModAlt, (uint)'L', "Ctrl+Alt+L"),
         (ModControl | ModAlt | ModShift, (uint)'L', "Ctrl+Alt+Shift+L"),
         (ModControl | ModAlt, VkF10, "Ctrl+Alt+F10"),
         (ModControl | ModAlt | ModShift, VkF10, "Ctrl+Alt+Shift+F10"),

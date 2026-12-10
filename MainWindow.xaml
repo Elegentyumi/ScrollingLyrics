@@ -50,7 +50,7 @@
                         FontFamily="Segoe MDL2 Assets" FontSize="13" ToolTip="调整尺寸"/>
                 <Button x:Name="LockButton" Style="{StaticResource GlyphButton}" Content="&#xE72E;"
                         FontFamily="Segoe MDL2 Assets" FontSize="12"
-                        ToolTip="锁定歌词（鼠标穿透，Ctrl+Alt+L 解锁）"/>
+                        ToolTip="锁定歌词（鼠标穿透，Ctrl+Shift+L 解锁）"/>
             </StackPanel>
         </Border>
         <local:LyricsCanvas x:Name="LyricsView" Grid.Row="1"/>
