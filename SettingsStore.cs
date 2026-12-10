@@ -22,6 +22,7 @@ public class AppSettings
     public bool ShowTranslation { get; set; } = true;
     public string Alignment { get; set; } = "Center";
     public double TiltAngle { get; set; }
+    public double SuckIn { get; set; }
 }
 
 public static class SettingsStore

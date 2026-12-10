@@ -93,6 +93,34 @@
                         ToolTip="俯视 3D 旋转：负值顺时针，正值逆时针，0 关闭"/>
                 <TextBlock x:Name="TiltValue" Grid.Column="2" Style="{StaticResource ValueText}" Width="34" Text="0°"/>
             </Grid>
+            <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="吸入" Style="{StaticResource LabelText}" Width="38"/>
+                <Slider x:Name="InsetSlider" Grid.Column="1" Margin="0,0,8,0" VerticalAlignment="Center"
+                        Minimum="0" Maximum="40" TickFrequency="1"
+                        IsSnapToTickEnabled="True" IsMoveToPointEnabled="True"
+                        ToolTip="向屏幕内吸入：近侧边缘不变，远侧各行向中间收拢并略微拉近（仅左/右对齐可用）"/>
+                <TextBlock x:Name="InsetValue" Grid.Column="2" Style="{StaticResource ValueText}" Width="34" Text="0%"/>
+            </Grid>
+            <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="对齐" Style="{StaticResource LabelText}" Width="38"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button x:Name="AlignLeftButton" Style="{StaticResource MiniButton}" Content="左对齐"
+                            Width="58" Margin="0,0,6,0" ToolTip="左对齐（吸入从右侧进）"/>
+                    <Button x:Name="AlignCenterButton" Style="{StaticResource MiniButton}" Content="居中"
+                            Width="58" Margin="0,0,6,0" ToolTip="居中（不启用吸入）"/>
+                    <Button x:Name="AlignRightButton" Style="{StaticResource MiniButton}" Content="右对齐"
+                            Width="58" ToolTip="右对齐（吸入从左侧进）"/>
+                </StackPanel>
+            </Grid>
             <TextBlock Text="拖动实时生效，关闭面板自动保存" Foreground="#73FFFFFF" FontSize="10" Margin="0,10,0,0"/>
         </StackPanel>
     </Border>

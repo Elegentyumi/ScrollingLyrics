@@ -22,9 +22,11 @@ public partial class MainWindow : Window
     private MenuItem _fontHeader = null!;
     private MenuItem _boxHeader = null!;
     private MenuItem _offsetHeader = null!;
+    private MenuItem _insetItem = null!;
     private readonly List<MenuItem> _lineItems = new();
     private readonly List<MenuItem> _fontItems = new();
     private readonly List<MenuItem> _tiltItems = new();
+    private readonly List<MenuItem> _alignItems = new();
     private static readonly int[] LineCounts = { 1, 2, 3, 5, 6, 7, 8, 9 };
     private Stopwatch? _demoClock;
     private double _demoTotal = 1;
@@ -42,6 +44,7 @@ public partial class MainWindow : Window
         if (_settings.Alignment is not ("Left" or "Center" or "Right"))
             _settings.Alignment = "Center";
         _settings.TiltAngle = Math.Clamp(_settings.TiltAngle, -60, 60);
+        _settings.SuckIn = Math.Clamp(_settings.SuckIn, 0, 0.4);
 
         LyricsView.Settings = _settings;
         ApplyWindowBack();
@@ -85,6 +88,7 @@ public partial class MainWindow : Window
         BuildContextMenu();
         RestorePosition();
         ApplySizeToWindow();
+        UpdateInset();
 
         MouseLeftButtonDown += OnMouseLeftDown;
         MouseWheel += OnMouseWheel;
@@ -147,7 +151,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var panel = new SizePanel(_settings.FontSize, EffectiveWidth, _settings.TiltAngle) { Owner = this };
+        var panel = new SizePanel(_settings.FontSize, EffectiveWidth, _settings.TiltAngle, _settings.SuckIn * 100, _settings.Alignment) { Owner = this };
         _sizePanel = panel;
 
         panel.FontSizeLive += v =>
@@ -156,13 +160,26 @@ public partial class MainWindow : Window
             _fontHeader.Header = $"当前: {_settings.FontSize:0}";
             ApplyVisualSettings();
             ApplySizeToWindow();
-            if (_settings.WindowWidth is null) panel.Sync(_settings.FontSize, Width, _settings.TiltAngle);
+            if (_settings.WindowWidth is null) panel.Sync(_settings.FontSize, Width, _settings.TiltAngle, _settings.SuckIn * 100, _settings.Alignment);
         };
         panel.TiltLive += v =>
         {
             _settings.TiltAngle = Math.Round(v);
             UpdateTiltChecks();
             ApplyVisualSettings();
+        };
+        panel.InsetLive += v =>
+        {
+            _settings.SuckIn = Math.Clamp(v / 100, 0, 0.4);
+            UpdateInset();
+        };
+        panel.AlignmentLive += v =>
+        {
+            _settings.Alignment = v;
+            UpdateAlignChecks();
+            UpdateInset();
+            ApplyVisualSettings();
+            SettingsStore.Save(_settings);
         };
         panel.WidthLive += v =>
         {
@@ -175,7 +192,7 @@ public partial class MainWindow : Window
             _settings.WindowWidth = null;
             ApplySizeToWindow();
             UpdateBoxHeader();
-            panel.Sync(_settings.FontSize, Width, _settings.TiltAngle);
+            panel.Sync(_settings.FontSize, Width, _settings.TiltAngle, _settings.SuckIn * 100, _settings.Alignment);
             SettingsStore.Save(_settings);
             SavePosition();
         };
@@ -199,7 +216,7 @@ public partial class MainWindow : Window
     private void SyncSizePanel()
     {
         if (_sizePanel is { IsVisible: true })
-            _sizePanel.Sync(_settings.FontSize, EffectiveWidth, _settings.TiltAngle);
+            _sizePanel.Sync(_settings.FontSize, EffectiveWidth, _settings.TiltAngle, _settings.SuckIn * 100, _settings.Alignment);
     }
 
     private double EffectiveWidth => double.IsFinite(Width) ? Width : 960;
@@ -377,19 +394,20 @@ public partial class MainWindow : Window
         menu.Items.Add(linesMenu);
 
         var alignMenu = new MenuItem { Header = "对齐方式" };
-        var alignItems = new List<MenuItem>();
         foreach (var (label, value) in new[] { ("居中", "Center"), ("左对齐", "Left"), ("右对齐", "Right") })
         {
             var v = value;
-            var item = new MenuItem { Header = label, IsCheckable = true, IsChecked = _settings.Alignment == v };
+            var item = new MenuItem { Header = label, IsCheckable = true, Tag = v, IsChecked = _settings.Alignment == v };
             item.Click += (_, _) =>
             {
                 _settings.Alignment = v;
-                foreach (var it in alignItems) it.IsChecked = it == item;
+                UpdateAlignChecks();
+                UpdateInset();
                 ApplyVisualSettings();
                 SettingsStore.Save(_settings);
+                SyncSizePanel();
             };
-            alignItems.Add(item);
+            _alignItems.Add(item);
             alignMenu.Items.Add(item);
         }
         menu.Items.Add(alignMenu);
@@ -412,6 +430,16 @@ public partial class MainWindow : Window
         }
         UpdateTiltChecks();
         menu.Items.Add(tiltMenu);
+
+        _insetItem = new MenuItem { Header = "向屏幕内吸入", IsCheckable = true, IsChecked = _settings.SuckIn > 0.001 };
+        _insetItem.Click += (_, _) =>
+        {
+            _settings.SuckIn = _insetItem.IsChecked ? 0.22 : 0;
+            UpdateInset();
+            SettingsStore.Save(_settings);
+            SyncSizePanel();
+        };
+        menu.Items.Add(_insetItem);
 
         var sizeMenu = new MenuItem { Header = "字体大小" };
         _fontHeader = new MenuItem { Header = $"当前: {_settings.FontSize:0}", IsEnabled = false };
@@ -570,6 +598,20 @@ public partial class MainWindow : Window
         _tiltItems[0].IsChecked = Math.Abs(_settings.TiltAngle) < 0.01;
         _tiltItems[1].IsChecked = _settings.TiltAngle < -0.01;
         _tiltItems[2].IsChecked = _settings.TiltAngle > 0.01;
+    }
+
+    private void UpdateAlignChecks()
+    {
+        foreach (var item in _alignItems)
+            item.IsChecked = _settings.Alignment == (string?)item.Tag;
+    }
+
+    private void UpdateInset()
+    {
+        if (_insetItem is null) return;
+        var aligned = _settings.Alignment is "Left" or "Right";
+        _insetItem.IsEnabled = aligned;
+        _insetItem.IsChecked = aligned && _settings.SuckIn > 0.001;
     }
 
     private void UpdateFontChecks()

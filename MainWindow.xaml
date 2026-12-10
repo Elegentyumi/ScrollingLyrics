@@ -53,6 +53,7 @@
                         ToolTip="锁定歌词（鼠标穿透，Ctrl+Shift+L 解锁）"/>
             </StackPanel>
         </Border>
+        <!-- 歌词区 -->
         <local:LyricsCanvas x:Name="LyricsView" Grid.Row="1"/>
         <!-- 调整尺寸时显示的框体轮廓与尺寸 -->
         <Border x:Name="SizeFrame" Grid.RowSpan="2" Margin="1" Visibility="Collapsed" IsHitTestVisible="False"

@@ -17,6 +17,8 @@ public class LyricsCanvas : FrameworkElement
     private double _scrollPos = 0, _scrollFrom = 0, _scrollTarget = 0, _animStartMs = -1e9;
     private bool _animating;
     private bool _renderHooked;
+    private double _lastFrameKey = double.NaN;
+    private int _version;
     private Typeface? _typeface;
     private readonly Dictionary<(RenderLine Line, int SizeKey), List<CachedPiece>> _cache = new();
 
@@ -34,6 +36,31 @@ public class LyricsCanvas : FrameworkElement
 
     private static double NowMs => Environment.TickCount64;
 
+    private bool InsetActive => Settings.SuckIn > 0.001 && Settings.Alignment is "Left" or "Right";
+
+    // 吸入透视：返回把画布坐标 (px,py) 附近映射到透视画面上的局部线性矩阵
+    private Matrix InsetMatrix(double px, double py)
+    {
+        var p = Settings.SuckIn;
+        var w = ActualWidth;
+        var cy = ActualHeight / 2;
+        var nearLeft = Settings.Alignment != "Right";
+        var u = Math.Clamp(nearLeft ? px / w : 1 - px / w, 0, 1); // 距近侧边缘的比例
+        var a = 1 - 1.2 * p * u;                                // 水平压缩
+        var d = 1 - p * u;                                      // 纵向收拢
+        var c = (nearLeft ? -1 : 1) * (py - cy) * p / w;        // 纵深造成的斜切
+        var x0 = nearLeft ? w * u * (1 - 0.6 * p * u) : w - w * u * (1 - 0.6 * p * u);
+        var y0 = cy + (py - cy) * d;
+        return new Matrix(a, c, 0, d, x0 - a * px, y0 - c * px - d * py);
+    }
+
+    private double InsetFade(double px)
+    {
+        var nearLeft = Settings.Alignment != "Right";
+        var u = Math.Clamp(nearLeft ? px / ActualWidth : 1 - px / ActualWidth, 0, 1);
+        return 1 - 0.5 * Settings.SuckIn * u;
+    }
+
     private Typeface CurrentTypeface => _typeface ??= new Typeface(
         new FontFamily(string.IsNullOrWhiteSpace(Settings.FontFamily) ? "Microsoft YaHei UI" : Settings.FontFamily),
         FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
@@ -46,12 +73,14 @@ public class LyricsCanvas : FrameworkElement
         _scrollPos = _scrollFrom = _scrollTarget = 0;
         _animating = false;
         _cache.Clear();
+        _version++;
         InvalidateVisual();
     }
 
     public void SetStatus(string status)
     {
         _status = status;
+        _version++;
         InvalidateVisual();
     }
 
@@ -59,6 +88,7 @@ public class LyricsCanvas : FrameworkElement
     {
         _typeface = null;
         _cache.Clear();
+        _version++;
         InvalidateVisual();
     }
 
@@ -66,13 +96,25 @@ public class LyricsCanvas : FrameworkElement
     {
         if (_renderHooked) return;
         _renderHooked = true;
-        CompositionTarget.Rendering += (_, _) => InvalidateVisual();
+        CompositionTarget.Rendering += (_, _) =>
+        {
+            if (_lines is null || _lines.Count == 0) return;
+            if (!_animating)
+            {
+                var pos = PositionProvider?.Invoke() ?? 0;
+                var key = pos + _scrollPos * 100 + _version * 1e9;
+                if (key == _lastFrameKey) return;
+                _lastFrameKey = key;
+            }
+            InvalidateVisual();
+        };
     }
 
     protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
     {
         base.OnRenderSizeChanged(sizeInfo);
         _cache.Clear();
+        _version++;
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -95,8 +137,10 @@ public class LyricsCanvas : FrameworkElement
         const double topPad = 8;
         var count = Settings.LineCount switch { 1 or 2 or 3 or 5 or 6 or 7 or 8 or 9 => Settings.LineCount, _ => 3 };
         var mid = count switch { 1 or 2 => 0, 3 => 1, _ => 2 };
-        var baseIdx = (int)Math.Floor(_scrollPos);
-        var frac = _scrollPos - baseIdx;
+        // 歌词块顶部位置：开头从第 0 行起排满、结尾停在最后 count 行，两端只逐行推进不滚动
+        var blockTop = Math.Clamp(_scrollPos - mid, 0, Math.Max(0, _lines.Count - count));
+        var baseIdx = (int)Math.Floor(blockTop);
+        var frac = blockTop - baseIdx;
 
         var tiltAngle = Math.Clamp(Settings.TiltAngle, -60, 60);
         var tilted = Math.Abs(tiltAngle) > 0.01;
@@ -117,7 +161,7 @@ public class LyricsCanvas : FrameworkElement
 
         for (var slot = 0; slot <= count; slot++)
         {
-            var i = baseIdx + slot - mid;
+            var i = baseIdx + slot;
             if (i < 0 || i >= _lines.Count) continue;
             var y = topPad + (slot - frac) * slotH;
             if (y > ActualHeight) break;
@@ -189,7 +233,7 @@ public class LyricsCanvas : FrameworkElement
         var otherSize = Math.Max(12, Settings.FontSize * 0.66);
         var fs = otherSize + (Settings.FontSize - otherSize) * weight;
         var isCurrent = index == _currentIndex && dist < 0.75;
-        var alpha = (byte)Math.Clamp(255 * (isCurrent ? 1.0 : Math.Max(0.2, 1 - 0.14 * dist)), 40, 255);
+        const byte alpha = 255;
 
         var pieces = GetPieces(line, fs);
         var totalW = pieces.Sum(p => p.Advance);
@@ -218,13 +262,27 @@ public class LyricsCanvas : FrameworkElement
         var baseBrush = new SolidColorBrush(baseColor);
         var hiBrush = new SolidColorBrush(App.ParseColor(Settings.CurrentFillColor, Colors.DeepSkyBlue));
 
+        var warp = InsetActive;
+
         var cx = x;
         foreach (var p in pieces)
         {
+            if (warp) dc.PushTransform(new MatrixTransform(InsetMatrix(cx + p.Advance / 2, centerY)));
             dc.PushTransform(new TranslateTransform(cx, centerY - p.Height / 2));
-            if (outlineColor.A > 0) dc.DrawGeometry(null, pen, p.Geometry);
-            dc.DrawGeometry(baseBrush, null, p.Geometry);
+            if (warp)
+            {
+                var pa = (byte)(alpha * InsetFade(cx + p.Advance / 2));
+                if (outlineColor.A > 0)
+                    dc.DrawGeometry(null, new Pen(new SolidColorBrush(Mul(App.ParseColor(Settings.OutlineColor, Colors.Black), pa)), pen.Thickness) { LineJoin = PenLineJoin.Round }, p.Geometry);
+                dc.DrawGeometry(new SolidColorBrush(Mul(baseColor, pa)), null, p.Geometry);
+            }
+            else
+            {
+                if (outlineColor.A > 0) dc.DrawGeometry(null, pen, p.Geometry);
+                dc.DrawGeometry(baseBrush, null, p.Geometry);
+            }
             dc.Pop();
+            if (warp) dc.Pop();
             cx += p.Advance;
         }
 
@@ -233,16 +291,21 @@ public class LyricsCanvas : FrameworkElement
             var progressPx = ComputeProgress(line, pos) * totalW;
             if (progressPx > 0.5)
             {
-                dc.PushClip(new RectangleGeometry(new Rect(x - 2, y - slotH, progressPx + 2, slotH * 3)));
                 cx = x;
                 foreach (var p in pieces)
                 {
+                    var localProgress = progressPx - cx;
+                    if (localProgress <= 0) break;
+                    var partial = localProgress < p.Advance + 2;
+                    if (warp) dc.PushTransform(new MatrixTransform(InsetMatrix(cx + p.Advance / 2, centerY)));
                     dc.PushTransform(new TranslateTransform(cx, centerY - p.Height / 2));
+                    if (partial) dc.PushClip(new RectangleGeometry(new Rect(-2, -p.Height, localProgress + 2, p.Height * 3)));
                     dc.DrawGeometry(hiBrush, null, p.Geometry);
+                    if (partial) dc.Pop();
                     dc.Pop();
+                    if (warp) dc.Pop();
                     cx += p.Advance;
                 }
-                dc.Pop();
             }
         }
 
@@ -260,7 +323,10 @@ public class LyricsCanvas : FrameworkElement
                 "Right" => ActualWidth - 14 - tft.Width,
                 _ => (ActualWidth - tft.Width) / 2,
             };
-            dc.DrawText(tft, new Point(tx, centerY + Settings.FontSize * 0.60));
+            var ty = centerY + Settings.FontSize * 0.60;
+            if (warp) dc.PushTransform(new MatrixTransform(InsetMatrix(tx + tft.Width / 2, ty + tft.Height / 2)));
+            dc.DrawText(tft, new Point(tx, ty));
+            if (warp) dc.Pop();
         }
     }
 

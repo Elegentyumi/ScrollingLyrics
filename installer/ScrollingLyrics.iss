@@ -2,7 +2,7 @@
 ; 编译：iscc ScrollingLyrics.iss
 
 #define MyAppName "Scrolling Lyrics"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.2.0"
 #define MyAppPublisher "Scrolling Lyrics"
 #define MyAppExeName "ScrollingLyrics.exe"
 
