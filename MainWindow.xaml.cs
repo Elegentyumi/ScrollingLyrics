@@ -24,6 +24,8 @@ public partial class MainWindow : Window
     private MenuItem _offsetHeader = null!;
     private readonly List<MenuItem> _lineItems = new();
     private readonly List<MenuItem> _fontItems = new();
+    private readonly List<MenuItem> _tiltItems = new();
+    private static readonly int[] LineCounts = { 1, 2, 3, 5, 6, 7, 8, 9 };
     private Stopwatch? _demoClock;
     private double _demoTotal = 1;
 
@@ -35,8 +37,11 @@ public partial class MainWindow : Window
         InitializeComponent();
         _demo = demo;
         _settings = SettingsStore.Load();
-        if (_settings.LineCount is not (1 or 3 or 5))
-            _settings.LineCount = _settings.LineCount >= 5 ? 5 : _settings.LineCount >= 3 ? 3 : 1;
+        if (!LineCounts.Contains(_settings.LineCount))
+            _settings.LineCount = 3;
+        if (_settings.Alignment is not ("Left" or "Center" or "Right"))
+            _settings.Alignment = "Center";
+        _settings.TiltAngle = Math.Clamp(_settings.TiltAngle, -60, 60);
 
         LyricsView.Settings = _settings;
         ApplyWindowBack();
@@ -142,7 +147,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var panel = new SizePanel(_settings.FontSize, EffectiveWidth) { Owner = this };
+        var panel = new SizePanel(_settings.FontSize, EffectiveWidth, _settings.TiltAngle) { Owner = this };
         _sizePanel = panel;
 
         panel.FontSizeLive += v =>
@@ -151,7 +156,13 @@ public partial class MainWindow : Window
             _fontHeader.Header = $"当前: {_settings.FontSize:0}";
             ApplyVisualSettings();
             ApplySizeToWindow();
-            if (_settings.WindowWidth is null) panel.Sync(_settings.FontSize, Width);
+            if (_settings.WindowWidth is null) panel.Sync(_settings.FontSize, Width, _settings.TiltAngle);
+        };
+        panel.TiltLive += v =>
+        {
+            _settings.TiltAngle = Math.Round(v);
+            UpdateTiltChecks();
+            ApplyVisualSettings();
         };
         panel.WidthLive += v =>
         {
@@ -164,7 +175,7 @@ public partial class MainWindow : Window
             _settings.WindowWidth = null;
             ApplySizeToWindow();
             UpdateBoxHeader();
-            panel.Sync(_settings.FontSize, Width);
+            panel.Sync(_settings.FontSize, Width, _settings.TiltAngle);
             SettingsStore.Save(_settings);
             SavePosition();
         };
@@ -188,7 +199,7 @@ public partial class MainWindow : Window
     private void SyncSizePanel()
     {
         if (_sizePanel is { IsVisible: true })
-            _sizePanel.Sync(_settings.FontSize, EffectiveWidth);
+            _sizePanel.Sync(_settings.FontSize, EffectiveWidth, _settings.TiltAngle);
     }
 
     private double EffectiveWidth => double.IsFinite(Width) ? Width : 960;
@@ -355,7 +366,7 @@ public partial class MainWindow : Window
         menu.Items.Add(sizePanelItem);
 
         var linesMenu = new MenuItem { Header = "歌词行数" };
-        foreach (var i in new[] { 1, 3, 5 })
+        foreach (var i in LineCounts)
         {
             var count = i;
             var item = new MenuItem { Header = $"{i} 行", IsCheckable = true, IsChecked = _settings.LineCount == i };
@@ -364,6 +375,43 @@ public partial class MainWindow : Window
             linesMenu.Items.Add(item);
         }
         menu.Items.Add(linesMenu);
+
+        var alignMenu = new MenuItem { Header = "对齐方式" };
+        var alignItems = new List<MenuItem>();
+        foreach (var (label, value) in new[] { ("居中", "Center"), ("左对齐", "Left"), ("右对齐", "Right") })
+        {
+            var v = value;
+            var item = new MenuItem { Header = label, IsCheckable = true, IsChecked = _settings.Alignment == v };
+            item.Click += (_, _) =>
+            {
+                _settings.Alignment = v;
+                foreach (var it in alignItems) it.IsChecked = it == item;
+                ApplyVisualSettings();
+                SettingsStore.Save(_settings);
+            };
+            alignItems.Add(item);
+            alignMenu.Items.Add(item);
+        }
+        menu.Items.Add(alignMenu);
+
+        var tiltMenu = new MenuItem { Header = "3D 旋转" };
+        foreach (var (label, angle) in new[] { ("关闭", 0.0), ("顺时针", -15.0), ("逆时针", 15.0) })
+        {
+            var a = angle;
+            var item = new MenuItem { Header = label, IsCheckable = true };
+            item.Click += (_, _) =>
+            {
+                _settings.TiltAngle = a;
+                UpdateTiltChecks();
+                ApplyVisualSettings();
+                SettingsStore.Save(_settings);
+                SyncSizePanel();
+            };
+            _tiltItems.Add(item);
+            tiltMenu.Items.Add(item);
+        }
+        UpdateTiltChecks();
+        menu.Items.Add(tiltMenu);
 
         var sizeMenu = new MenuItem { Header = "字体大小" };
         _fontHeader = new MenuItem { Header = $"当前: {_settings.FontSize:0}", IsEnabled = false };
@@ -415,7 +463,7 @@ public partial class MainWindow : Window
         wider.Click += (_, _) => ChangeWindowWidth(+80);
         var narrower = new MenuItem { Header = "变窄 (-80px)" };
         narrower.Click += (_, _) => ChangeWindowWidth(-80);
-        var autoWidth = new MenuItem { Header = "自动宽度（随字号）" };
+        var autoWidth = new MenuItem { Header = "自动宽度" };
         autoWidth.Click += (_, _) =>
         {
             _settings.WindowWidth = null;
@@ -513,7 +561,15 @@ public partial class MainWindow : Window
     private void UpdateLineChecks()
     {
         for (var i = 0; i < _lineItems.Count; i++)
-            _lineItems[i].IsChecked = _settings.LineCount == i + 1;
+            _lineItems[i].IsChecked = _settings.LineCount == LineCounts[i];
+    }
+
+    private void UpdateTiltChecks()
+    {
+        if (_tiltItems.Count < 3) return;
+        _tiltItems[0].IsChecked = Math.Abs(_settings.TiltAngle) < 0.01;
+        _tiltItems[1].IsChecked = _settings.TiltAngle < -0.01;
+        _tiltItems[2].IsChecked = _settings.TiltAngle > 0.01;
     }
 
     private void UpdateFontChecks()

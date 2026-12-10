@@ -20,6 +20,8 @@ public class AppSettings
     public int LyricOffsetMs { get; set; }
     public bool IsLocked { get; set; }
     public bool ShowTranslation { get; set; } = true;
+    public string Alignment { get; set; } = "Center";
+    public double TiltAngle { get; set; }
 }
 
 public static class SettingsStore

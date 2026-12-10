@@ -93,10 +93,27 @@ public class LyricsCanvas : FrameworkElement
 
         var slotH = SlotHeight;
         const double topPad = 8;
-        var count = Settings.LineCount >= 5 ? 5 : Settings.LineCount >= 3 ? 3 : 1;
-        var mid = count / 2;
+        var count = Settings.LineCount switch { 1 or 2 or 3 or 5 or 6 or 7 or 8 or 9 => Settings.LineCount, _ => 3 };
+        var mid = count switch { 1 or 2 => 0, 3 => 1, _ => 2 };
         var baseIdx = (int)Math.Floor(_scrollPos);
         var frac = _scrollPos - baseIdx;
+
+        var tiltAngle = Math.Clamp(Settings.TiltAngle, -60, 60);
+        var tilted = Math.Abs(tiltAngle) > 0.01;
+        if (tilted)
+        {
+            // 俯视旋转：整块歌词作为同一平面绕画布中心转动，保证各行严格平行
+            var rad = tiltAngle * Math.PI / 180;
+            var sin = Math.Sin(rad);
+            var cos = Math.Cos(rad);
+            var ccx = ActualWidth / 2;
+            var ccy = ActualHeight / 2;
+            var squash = 0.55 * Math.Abs(sin);
+            dc.PushTransform(new MatrixTransform(new Matrix(
+                cos, -sin * 0.7,
+                0, 1 - squash,
+                ccx * (1 - cos), ccy * squash + ccx * sin * 0.7)));
+        }
 
         for (var slot = 0; slot <= count; slot++)
         {
@@ -107,6 +124,8 @@ public class LyricsCanvas : FrameworkElement
             if (y + slotH < -4) continue;
             DrawLine(dc, i, y, slotH, pos);
         }
+
+        if (tilted) dc.Pop();
     }
 
     private int FindIndex(double pos)
@@ -184,7 +203,12 @@ public class LyricsCanvas : FrameworkElement
             totalW = pieces.Sum(p => p.Advance);
         }
 
-        var x = (ActualWidth - totalW) / 2;
+        var x = Settings.Alignment switch
+        {
+            "Left" => 14,
+            "Right" => ActualWidth - 14 - totalW,
+            _ => (ActualWidth - totalW) / 2,
+        };
         var hasTr = !string.IsNullOrEmpty(line.Translation);
         var centerY = y + slotH / 2 - (HasTranslation && hasTr ? Settings.FontSize * 0.20 : 0);
 
@@ -230,7 +254,13 @@ public class LyricsCanvas : FrameworkElement
                 CurrentTypeface, tfs, tBrush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
             if (tft.Width > avail) tft = new FormattedText(line.Translation!, CultureInfo.CurrentUICulture, System.Windows.FlowDirection.LeftToRight,
                 CurrentTypeface, tfs * avail / tft.Width, tBrush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-            dc.DrawText(tft, new Point((ActualWidth - tft.Width) / 2, centerY + Settings.FontSize * 0.60));
+            var tx = Settings.Alignment switch
+            {
+                "Left" => 14,
+                "Right" => ActualWidth - 14 - tft.Width,
+                _ => (ActualWidth - tft.Width) / 2,
+            };
+            dc.DrawText(tft, new Point(tx, centerY + Settings.FontSize * 0.60));
         }
     }
 

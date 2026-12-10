@@ -80,6 +80,19 @@
                 <Button x:Name="AutoWidthButton" Grid.Column="3" Style="{StaticResource MiniButton}"
                         Content="自动" Margin="8,0,0,0" ToolTip="宽度随字号自动"/>
             </Grid>
+            <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="旋转" Style="{StaticResource LabelText}" Width="38"/>
+                <Slider x:Name="TiltSlider" Grid.Column="1" Margin="0,0,8,0" VerticalAlignment="Center"
+                        Minimum="-60" Maximum="60" TickFrequency="1"
+                        IsSnapToTickEnabled="True" IsMoveToPointEnabled="True"
+                        ToolTip="俯视 3D 旋转：负值顺时针，正值逆时针，0 关闭"/>
+                <TextBlock x:Name="TiltValue" Grid.Column="2" Style="{StaticResource ValueText}" Width="34" Text="0°"/>
+            </Grid>
             <TextBlock Text="拖动实时生效，关闭面板自动保存" Foreground="#73FFFFFF" FontSize="10" Margin="0,10,0,0"/>
         </StackPanel>
     </Border>

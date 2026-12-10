@@ -7,15 +7,16 @@ public partial class SizePanel : Window
 {
     public event Action<double>? FontSizeLive;
     public event Action<double>? WidthLive;
+    public event Action<double>? TiltLive;
     public event Action? AutoWidthRequested;
     public event Action? InteractionEnded;
 
     private bool _syncing;
 
-    public SizePanel(double fontSize, double width)
+    public SizePanel(double fontSize, double width, double tiltAngle)
     {
         InitializeComponent();
-        Sync(fontSize, width);
+        Sync(fontSize, width, tiltAngle);
 
         FontSlider.ValueChanged += (_, e) =>
         {
@@ -29,8 +30,14 @@ public partial class SizePanel : Window
             WidthValue.Text = $"{e.NewValue:0}";
             WidthLive?.Invoke(Math.Round(e.NewValue));
         };
+        TiltSlider.ValueChanged += (_, e) =>
+        {
+            if (_syncing) return;
+            TiltValue.Text = $"{e.NewValue:+0;-0;0}°";
+            TiltLive?.Invoke(Math.Round(e.NewValue));
+        };
 
-        foreach (var slider in new[] { FontSlider, WidthSlider })
+        foreach (var slider in new[] { FontSlider, WidthSlider, TiltSlider })
         {
             slider.PreviewMouseLeftButtonUp += (_, _) => InteractionEnded?.Invoke();
             slider.LostMouseCapture += (_, _) => InteractionEnded?.Invoke();
@@ -42,14 +49,16 @@ public partial class SizePanel : Window
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
     }
 
-    public void Sync(double fontSize, double width)
+    public void Sync(double fontSize, double width, double tiltAngle)
     {
         _syncing = true;
         FontSlider.Value = Math.Clamp(fontSize, FontSlider.Minimum, FontSlider.Maximum);
         WidthSlider.Value = Math.Clamp(width, WidthSlider.Minimum, WidthSlider.Maximum);
+        TiltSlider.Value = Math.Clamp(tiltAngle, TiltSlider.Minimum, TiltSlider.Maximum);
         _syncing = false;
         FontValue.Text = $"{fontSize:0}";
         WidthValue.Text = $"{width:0}";
+        TiltValue.Text = $"{tiltAngle:+0;-0;0}°";
     }
 
     public void ShowNear(Window owner)
