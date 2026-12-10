@@ -159,8 +159,36 @@ public class LyricsCanvas : FrameworkElement
                 ccx * (1 - cos), ccy * squash + ccx * sin * 0.7)));
         }
 
+        // 吸入开启时按透视块的真实边界裁剪（近侧全高、远侧按压缩后的高度收窄），
+        // 防止滚动用的"多出一行"在远侧被拉进窗口露出一点
+        PathGeometry? insetClip = null;
+        if (InsetActive)
+        {
+            var p = Settings.SuckIn;
+            var nearLeft = Settings.Alignment != "Right";
+            var cy = ActualHeight / 2;
+            const int segs = 24;
+
+            Point Edge(double u, bool bottom)
+            {
+                var x = nearLeft
+                    ? ActualWidth * u * (1 - 0.6 * p * u)
+                    : ActualWidth - ActualWidth * u * (1 - 0.6 * p * u);
+                var d = 1 - p * u;
+                return new Point(x, bottom ? cy + ActualHeight * d / 2 : cy - ActualHeight * d / 2);
+            }
+
+            var figure = new PathFigure { StartPoint = Edge(0, false), IsClosed = true, IsFilled = true };
+            for (var k = 1; k <= segs; k++) figure.Segments.Add(new LineSegment(Edge((double)k / segs, false), true));
+            for (var k = segs; k >= 0; k--) figure.Segments.Add(new LineSegment(Edge((double)k / segs, true), true));
+            insetClip = new PathGeometry();
+            insetClip.Figures.Add(figure);
+            dc.PushClip(insetClip);
+        }
+
         for (var slot = 0; slot <= count; slot++)
         {
+            if (slot == count && frac < 0.001) break; // 静止时不画滚动用的一行备用歌词
             var i = baseIdx + slot;
             if (i < 0 || i >= _lines.Count) continue;
             var y = topPad + (slot - frac) * slotH;
@@ -169,6 +197,7 @@ public class LyricsCanvas : FrameworkElement
             DrawLine(dc, i, y, slotH, pos);
         }
 
+        if (insetClip is not null) dc.Pop();
         if (tilted) dc.Pop();
     }
 
